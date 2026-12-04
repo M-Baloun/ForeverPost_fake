@@ -27,9 +27,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $name = 'Anonymous';
     }
 
-    if ($message !== '' && mb_strlen($name) <= 32 && mb_strlen($message) <= 256) {
+    if (
+            $message !== '' &&
+            mb_strlen($name) <= 32 &&
+            mb_strlen($message) <= 256
+    ) {
         $stmt = $pdo->prepare(
-            "INSERT INTO posts (name, message) VALUES (?, ?)"
+                "INSERT INTO posts (name, message) VALUES (?, ?)"
         );
         $stmt->execute([$name, $message]);
     }
@@ -38,25 +42,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     exit;
 }
 
-// Search post by ID
-$search = filter_input(INPUT_GET, 'search', FILTER_VALIDATE_INT);
+// Find random post
 $random = isset($_GET['random']);
 
-if ($search) {
-    $stmt = $pdo->prepare("SELECT * FROM posts WHERE id = ?");
-    $stmt->execute([$search]);
-    $posts = $stmt->fetchAll(PDO::FETCH_ASSOC);
-} elseif ($random) {
+if ($random) {
     $posts = $pdo->query(
-        "SELECT * FROM posts ORDER BY RANDOM() LIMIT 1"
+            "SELECT * FROM posts ORDER BY RANDOM() LIMIT 1"
     )->fetchAll(PDO::FETCH_ASSOC);
-} else {
+}
+// Search post by ID
+elseif (isset($_GET['search'])) {
+    $search = filter_input(INPUT_GET, 'search', FILTER_VALIDATE_INT);
+
+    if ($search && $search > 0) {
+        $stmt = $pdo->prepare("SELECT * FROM posts WHERE id = ?");
+        $stmt->execute([$search]);
+        $posts = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    } else {
+        $posts = [];
+    }
+}
+// Load latest posts
+else {
     $posts = $pdo->query(
-        "SELECT * FROM posts ORDER BY id DESC LIMIT 10"
+            "SELECT * FROM posts ORDER BY id DESC LIMIT 10"
     )->fetchAll(PDO::FETCH_ASSOC);
 }
 
 $total = $pdo->query("SELECT COUNT(*) FROM posts")->fetchColumn();
+
+// Je to náhodný příspěvek nebo hledání? Pak po načtení odscrollujeme na výsledek.
+$isResult = $random || isset($_GET['search']);
 ?>
 
 <!DOCTYPE html>
@@ -64,92 +80,120 @@ $total = $pdo->query("SELECT COUNT(*) FROM posts")->fetchColumn();
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
     <title>ForeverPost</title>
+
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
 <header>
-    <a href="index.php" class="logo">ForeverPost<span>.</span></a>
+    <div class="header-content">
+        <a href="index.php" class="logo">ForeverPost</a>
 
-    <nav>
-        <a href="index.php">Domů</a>
-        <a href="?random=1">Náhodný příspěvek</a>
-    </nav>
+        <nav>
+            <a href="index.php">Domů</a>
+            <a href="?random=1">Náhodný příspěvek</a>
+        </nav>
+    </div>
 </header>
 
 <main>
 
     <section class="hero">
-        <p class="subtitle">YOUR MESSAGE. FOREVER.</p>
+        <div class="hero-text">
+            <h1>ForeverPost</h1>
 
-        <h1>Leave something<br><span>behind.</span></h1>
-
-        <p class="description">
-            Veřejné místo pro tvoje myšlenky, zprávy a vzkazy.
-            Můžeš postovat co chceš, nic se nemaže.
-        </p>
+            <p>
+                Místo pro tvoje myšlenky, zprávy a vzkazy.
+                Každý příspěvek dostane vlastní ID a zůstane uložený.
+            </p>
+        </div>
 
         <div class="stats">
             <div>
                 <strong><?= $total ?></strong>
-                <span>Příspěvků</span>
-            </div>
-            <div>
-                <strong>∞</strong>
-                <span>Vzpomínek</span>
+                <span>Celkem příspěvků</span>
             </div>
         </div>
     </section>
 
     <section class="form-section">
-        <h2>Vytvořit příspěvek</h2>
+        <h2>Nový příspěvek</h2>
 
         <form method="POST">
+
             <input
-                type="text"
-                name="name"
-                placeholder="Tvoje jméno (nepovinné)"
-                maxlength="32"
+                    type="text"
+                    name="name"
+                    placeholder="Tvoje jméno (nepovinné)"
+                    aria-label="Jméno"
+                    maxlength="32"
             >
 
             <textarea
-                name="message"
-                placeholder="Co chceš světu zanechat?"
-                maxlength="256"
-                required
+                    name="message"
+                    placeholder="Napiš svůj příspěvek..."
+                    aria-label="Text příspěvku"
+                    maxlength="256"
+                    required
             ></textarea>
 
             <div class="form-footer">
-                <span>Max. 256 znaků</span>
-                <button type="submit">Publikovat →</button>
+                <span>Maximálně 256 znaků</span>
+                <button type="submit">Publikovat</button>
             </div>
+
         </form>
     </section>
 
-    <section class="posts-section">
+    <section class="posts-section" id="posts">
 
         <div class="section-header">
-            <h2>Poslední příspěvky</h2>
+
+            <div>
+                <h2>
+                    <?php if ($random): ?>
+                        Náhodný příspěvek
+                    <?php elseif (isset($_GET['search'])): ?>
+                        Výsledek hledání
+                    <?php else: ?>
+                        Poslední příspěvky
+                    <?php endif; ?>
+                </h2>
+
+                <span class="post-count">
+                    <?= count($posts) ?> zobrazených příspěvků
+                </span>
+            </div>
 
             <form method="GET" class="search">
                 <input
-                    type="number"
-                    name="search"
-                    placeholder="ID příspěvku"
-                    min="1"
+                        type="number"
+                        name="search"
+                        placeholder="ID příspěvku"
+                        aria-label="ID příspěvku"
+                        min="1"
+                        required
                 >
+
                 <button type="submit">Hledat</button>
             </form>
+
         </div>
 
         <?php if (count($posts) > 0): ?>
 
             <?php foreach ($posts as $post): ?>
 
-                <article class="post">
+                <article
+                        class="post <?= $random ? 'random-post' : '' ?>"
+                        <?= $isResult ? 'id="result-post"' : '' ?>
+                >
+
                     <div class="post-header">
                         <strong><?= e($post['name']) ?></strong>
+
                         <a href="?search=<?= $post['id'] ?>">
                             #<?= $post['id'] ?>
                         </a>
@@ -158,19 +202,29 @@ $total = $pdo->query("SELECT COUNT(*) FROM posts")->fetchColumn();
                     <p><?= nl2br(e($post['message'])) ?></p>
 
                     <small>
-                        <?= date('d.m.Y H:i', strtotime($post['created_at'])) ?>
+                        <?= date(
+                                'd.m.Y H:i',
+                                strtotime($post['created_at'])
+                        ) ?>
                     </small>
+
                 </article>
 
             <?php endforeach; ?>
 
         <?php else: ?>
 
-            <div class="empty">
-                <h3>Žádné příspěvky</h3>
-                <p>Zatím tu nikdo nic nezanechal.</p>
+            <div class="empty" <?= $isResult ? 'id="result-post"' : '' ?>>
+                <h3>Žádný příspěvek nenalezen</h3>
+                <p>Zkus vyhledat jiné ID nebo přidej nový příspěvek.</p>
             </div>
 
+        <?php endif; ?>
+
+        <?php if ($isResult): ?>
+            <a href="index.php#posts" class="back-link">
+                ← Zpět na poslední příspěvky
+            </a>
         <?php endif; ?>
 
     </section>
@@ -178,8 +232,23 @@ $total = $pdo->query("SELECT COUNT(*) FROM posts")->fetchColumn();
 </main>
 
 <footer>
-    FOREVERPOST © 2026
+    <span>ForeverPost</span>
+    <span>Jednoduché místo pro tvoje zprávy.</span>
 </footer>
+
+<?php if ($isResult): ?>
+    <script>
+        window.addEventListener('load', function () {
+            var el = document.getElementById('posts');
+            if (el) {
+                el.scrollIntoView({
+                    behavior: 'smooth',
+                    block: 'start'
+                });
+            }
+        });
+    </script>
+<?php endif; ?>
 
 </body>
 </html>
